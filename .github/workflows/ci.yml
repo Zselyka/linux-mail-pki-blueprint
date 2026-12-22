@@ -16,7 +16,7 @@ jobs:
           PKI_ROOT=/tmp/pki-ci POSTFIX_GROUP="$(id -gn)" ./openssl-ca-init.sh --force
           ./verify-tls-stack.sh --audit-cert /tmp/pki-ci/certs/mail.lab.internal.cert.pem --ca /tmp/pki-ci/certs/ca.cert.pem --key /tmp/pki-ci/private/mail.lab.internal.key.pem
           ./firewalld-mail-hardening.sh --dry-run
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
       - name: Verify Cisco Australia Branch VLSM & fault-injection suite
