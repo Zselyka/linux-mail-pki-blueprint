@@ -1,0 +1,239 @@
+! =============================================================================
+! Cisco IOS Distribution/Access Switch Template — Australia Branch Switch 2 (AU-SW-02)
+! Role: VLAN 60 (IT/DHCP/WLC/LWAP), Layer 2 Port Security, STP Root, Router Trunk
+!
+! SECURITY NOTICE:
+!   Replace all <VAULT_*> and <SSH_ADMIN_KEY> placeholders via your secrets
+!   manager before deployment. Never commit live credentials.
+!
+! Key Controls:
+!   - STP Rapid-PVST+ Root Bridge for VLANs 40, 50, 60 (optimal uplink path)
+!   - Access Port Security: maximum 2, violation restrict, sticky MAC (Fa0/1-4, Fa0/6-8)
+!   - STP PortFast + BPDU Guard enabled globally & explicitly on edge/access ports
+!   - DHCP Snooping trust strictly scoped to DHCP Server (Fa0/5), Po1, and Router (Fa0/24)
+!   - Dedicated Gigabit trunking for WLC (Gi0/1, 192.168.30.71) & LWAP0 (Gi0/2, .77)
+! =============================================================================
+
+version 15.2
+service timestamps debug datetime msec localtime show-timezone
+service timestamps log datetime msec localtime show-timezone
+service password-encryption
+!
+hostname AU-SW-02
+!
+no ip domain-lookup
+ip domain-name au.lab.internal
+!
+! --- Security & SSHv2 Baseline ---
+enable algorithm-type scrypt secret <VAULT_ENABLE_SECRET>
+username netadmin privilege 15 algorithm-type scrypt secret <VAULT_ADMIN_SECRET>
+!
+! Bootstrap RSA host key:
+!   AU-SW-02(config)# crypto key generate rsa general-keys modulus 2048
+!
+ip ssh version 2
+ip ssh time-out 60
+ip ssh authentication-retries 3
+ip ssh pubkey-chain
+  username netadmin
+    key-string
+      <SSH_ADMIN_KEY>
+    exit
+  exit
+!
+no ip http server
+no ip http secure-server
+!
+banner motd ^C
+===============================================================================
+  AUTHORIZED ACCESS ONLY — AU-SW-02 (Australia Branch IT & Uplink Switch)
+  Unauthorized access is prohibited and logged.
+===============================================================================
+^C
+!
+! --- VTP, Rapid-PVST+ Root Placement & Global STP/DHCP Safeguards ---
+vtp mode transparent
+spanning-tree mode rapid-pvst
+spanning-tree extend system-id
+spanning-tree vlan 40,50,60 root primary
+spanning-tree portfast default
+spanning-tree portfast bpduguard default
+!
+ip dhcp snooping
+ip dhcp snooping vlan 40,50,60
+no ip dhcp snooping information option
+!
+errdisable recovery cause bpduguard
+errdisable recovery interval 300
+!
+! --- Branch VLAN Database (Identical Across Branch Switches) ---
+vlan 40
+ name DELIVERY_DEPT
+vlan 50
+ name MANAGEMENT_DEPT
+vlan 60
+ name IT_WIRELESS
+vlan 99
+ name TRUNK_NATIVE
+vlan 999
+ name UNUSED_BLACKHOLE
+!
+! --- VLAN 60 Wired IT Workstations (IT PC1 - PC4: 192.168.30.66 - .69) ---
+interface range FastEthernet0/1 - 4
+ description ACCESS-VLAN60-IT-WORKSTATIONS
+ switchport mode access
+ switchport access vlan 60
+ switchport nonegotiate
+ switchport port-security
+ switchport port-security maximum 2
+ switchport port-security violation restrict
+ switchport port-security mac-address sticky
+ spanning-tree portfast
+ spanning-tree bpduguard enable
+ ip dhcp snooping limit rate 15
+ no shutdown
+!
+! --- VLAN 60 Centralized DHCP Server (192.168.30.70, Trusted Snooping Port) ---
+interface FastEthernet0/5
+ description SERVER-VLAN60-DHCP-192.168.30.70
+ switchport mode access
+ switchport access vlan 60
+ switchport nonegotiate
+ switchport port-security
+ switchport port-security maximum 1
+ switchport port-security violation restrict
+ switchport port-security mac-address sticky
+ spanning-tree portfast
+ spanning-tree bpduguard enable
+ ip dhcp snooping trust
+ no shutdown
+!
+! --- VLAN 60 Spare IT Access Ports (Hardened Ready-State) ---
+interface range FastEthernet0/6 - 8
+ description ACCESS-VLAN60-IT-SPARE
+ switchport mode access
+ switchport access vlan 60
+ switchport nonegotiate
+ switchport port-security
+ switchport port-security maximum 2
+ switchport port-security violation restrict
+ switchport port-security mac-address sticky
+ spanning-tree portfast
+ spanning-tree bpduguard enable
+ ip dhcp snooping limit rate 15
+ shutdown
+!
+! --- Unused FastEthernet Ports Parked in Blackhole VLAN 999 ---
+interface range FastEthernet0/9 - 21
+ description UNUSED-PARKED-VLAN999
+ switchport mode access
+ switchport access vlan 999
+ switchport nonegotiate
+ shutdown
+!
+! --- WLC & Lightweight AP (LWAP0) Gigabit Trunk Ports ---
+! WLC Management IP: 192.168.30.71 (remediated from .67 collision with IT PC2)
+! Native VLAN 60 supports untagged WLC management + CAPWAP AP discovery while
+! allowing VLANs 40,50,60 for controller-mapped wireless SSIDs.
+interface GigabitEthernet0/1
+ description TRUNK-WLC-MANAGEMENT-192.168.30.71
+ switchport mode trunk
+ switchport trunk native vlan 60
+ switchport trunk allowed vlan 40,50,60
+ switchport nonegotiate
+ spanning-tree portfast trunk
+ spanning-tree bpduguard enable
+ no shutdown
+!
+! LWAP0 acquires 192.168.30.77/27 via DHCP + Option 43 (WLC 192.168.30.71).
+! Trunk mode with native VLAN 60 supports CAPWAP + FlexConnect VLAN tagging.
+! Port security is intentionally omitted on AP trunks serving multiple STAs.
+interface GigabitEthernet0/2
+ description TRUNK-LWAP0-CAPWAP-192.168.30.77
+ switchport mode trunk
+ switchport trunk native vlan 60
+ switchport trunk allowed vlan 60
+ switchport nonegotiate
+ spanning-tree portfast trunk
+ spanning-tree bpduguard enable
+ no shutdown
+!
+! --- LACP EtherChannel Member Links to AU-SW-01 (Port-channel 1) ---
+interface range FastEthernet0/22 - 23
+ description LACP-PO1-MEMBER-TO-AU-SW-01
+ switchport mode trunk
+ switchport trunk native vlan 99
+ switchport trunk allowed vlan 40,50,60
+ switchport nonegotiate
+ channel-protocol lacp
+ channel-group 1 mode active
+ no shutdown
+!
+interface Port-channel1
+ description LACP-TRUNK-TO-AU-SW-01-PRUNED-40-50-60
+ switchport mode trunk
+ switchport trunk native vlan 99
+ switchport trunk allowed vlan 40,50,60
+ switchport nonegotiate
+ ip dhcp snooping trust
+ no shutdown
+!
+! --- Router-on-a-Stick Uplink Trunk to AU-RTR-01 Fa0/0 ---
+interface FastEthernet0/24
+ description ROAS-TRUNK-TO-AU-RTR-01-FA0/0
+ switchport mode trunk
+ switchport trunk native vlan 99
+ switchport trunk allowed vlan 40,50,60
+ switchport nonegotiate
+ ip dhcp snooping trust
+ no shutdown
+!
+! --- Switch Management Plane (VLAN 50 SVI; VLAN 1 Explicitly Shut Down) ---
+interface Vlan1
+ no ip address
+ shutdown
+!
+interface Vlan50
+ description AU-SW-02-MGMT-SVI
+ ip address 192.168.30.61 255.255.255.224
+ no shutdown
+!
+ip default-gateway 192.168.30.62
+!
+! --- VTY SSH Access Control ---
+ip access-list standard MGMT-SSH-ALLOW
+ permit 192.168.30.32 0.0.0.31
+ permit 192.168.30.64 0.0.0.31
+ deny any log
+!
+line con 0
+ login local
+ exec-timeout 5 0
+ logging synchronous
+!
+line vty 0 15
+ access-class MGMT-SSH-ALLOW in
+ login local
+ transport input ssh
+ exec-timeout 5 0
+ logging synchronous
+!
+end
+!
+! =============================================================================
+! Companion WLC & DHCP Service Parameters (Sanitized Reference):
+!   DHCP Server:       192.168.30.70/27 (GW: 192.168.30.94 HSRP VIP or .65)
+!   DHCP Pool Range:   192.168.30.77 - 192.168.30.93 (17 leases; excludes .94 VIP & .95 Bcast)
+!   DHCP Option 43:    192.168.30.71 (WLC CAPWAP controller discovery)
+!   WLC Admin Secret:  <VAULT_WLC_ADMIN_SECRET>
+!   WLAN SSID / Auth:  AU-IT-CORP | WPA2-AES (PSK: <VAULT_WLAN_WPA2_PSK> or 802.1X)
+!
+! Post-Deployment Verification Commands:
+!   show vlan brief
+!   show interfaces trunk
+!   show etherchannel summary
+!   show port-security
+!   show port-security address
+!   show spanning-tree summary
+!   show ip dhcp snooping binding
+! =============================================================================

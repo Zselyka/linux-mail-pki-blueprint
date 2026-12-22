@@ -1,0 +1,61 @@
+# =============================================================================
+# Fail2Ban Hardened Jail Configuration for Mail & SSH Host
+# Target OS: Rocky Linux 9 (firewalld + systemd journald)
+#
+# Deploy to: /etc/fail2ban/jail.local
+# Reload:    sudo systemctl enable --now fail2ban && sudo fail2ban-client reload
+# =============================================================================
+
+[DEFAULT]
+# Never lock out loopback or the designated management subnet
+ignoreip = 127.0.0.1/8 ::1 192.168.200.0/24
+
+# Use systemd journal directly (no legacy rsyslog file polling required)
+backend = systemd
+
+# Native firewalld rich-rule integration on Rocky Linux 9
+banaction = firewallcmd-rich-rules[actiontype=<multiport>]
+banaction_allports = firewallcmd-rich-rules[actiontype=<allports>]
+
+# Progressive ban policy (use bantime = 60s temporarily for lab smoke testing)
+bantime = 1h
+findtime = 10m
+maxretry = 3
+bantime.increment = true
+bantime.factor = 2
+bantime.maxtime = 24h
+
+# --- SSH Daemon Brute-Force Protection ---
+[sshd]
+enabled = true
+port = ssh
+mode = aggressive
+maxretry = 3
+
+# --- Postfix SMTP / SMTPS Protocol Abuse ---
+[postfix]
+enabled = true
+port = smtp,465,submission
+mode = more
+maxretry = 3
+
+# --- Postfix SASL Authentication Brute-Force ---
+[postfix-sasl]
+enabled = true
+port = smtp,465,submission,imaps
+maxretry = 3
+
+# --- Dovecot IMAPS Credential Stuffing Protection ---
+[dovecot]
+enabled = true
+port = imaps,imap
+maxretry = 3
+
+# --- Repeat Offender Escalation ---
+[recidive]
+enabled = true
+logpath = /var/log/fail2ban.log
+banaction = %(banaction_allports)s
+bantime = 1w
+findtime = 1d
+maxretry = 3

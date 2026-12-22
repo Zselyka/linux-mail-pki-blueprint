@@ -1,0 +1,23 @@
+name: CI
+on: [push, pull_request]
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Bash syntax check
+        run: |
+          bash -n openssl-ca-init.sh
+          bash -n verify-tls-stack.sh
+          bash -n firewalld-mail-hardening.sh
+      - name: End-to-end OpenSSL 3.x internal CA & TLS cert audit
+        run: |
+          chmod +x openssl-ca-init.sh verify-tls-stack.sh firewalld-mail-hardening.sh
+          PKI_ROOT=/tmp/pki-ci POSTFIX_GROUP="$(id -gn)" ./openssl-ca-init.sh --force
+          ./verify-tls-stack.sh --audit-cert /tmp/pki-ci/certs/mail.lab.internal.cert.pem --ca /tmp/pki-ci/certs/ca.cert.pem --key /tmp/pki-ci/private/mail.lab.internal.key.pem
+          ./firewalld-mail-hardening.sh --dry-run
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify Cisco Australia Branch VLSM & fault-injection suite
+        run: python3 cisco-au-branch/verify-subnets.py

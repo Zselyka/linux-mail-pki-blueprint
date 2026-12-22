@@ -1,0 +1,87 @@
+# =============================================================================
+# Postfix Hardened Configuration Blueprint (main.cf)
+# Target OS: Rocky Linux 9 (Postfix 3.5+ / OpenSSL 3.x)
+# Lab Domain: mail.lab.internal / lab.internal
+#
+# Replace mail.lab.internal, lab.internal, and certificate paths to match
+# your internal PKI or production deployment before reloading Postfix.
+# =============================================================================
+
+# --- Identity & Network Scope ---
+myhostname = mail.lab.internal
+mydomain = lab.internal
+myorigin = $mydomain
+inet_interfaces = all
+inet_protocols = ipv4
+
+# Accept local delivery only for this host and domain; never act as open relay
+mydestination = $myhostname, localhost.$mydomain, localhost, $mydomain
+mynetworks = 127.0.0.0/8 [::ffff:127.0.0.0]/104 [::1]/128
+
+# Maildir delivery (pairs with Dovecot mail_location = maildir:~/Maildir)
+home_mailbox = Maildir/
+
+# Suppress OS/version banner leakage and disable VRFY user enumeration
+smtpd_banner = $myhostname ESMTP
+disable_vrfy_command = yes
+smtpd_helo_required = yes
+message_size_limit = 26214400
+mailbox_size_limit = 0
+recipient_delimiter = +
+
+# --- Inbound TLS Hardening (SMTPD) ---
+# Private key MUST be owned root:postfix with chmod 640
+smtpd_tls_cert_file = /etc/pki/mail-lab/certs/mail.lab.internal.fullchain.pem
+smtpd_tls_key_file = /etc/pki/mail-lab/private/mail.lab.internal.key.pem
+smtpd_tls_CAfile = /etc/pki/mail-lab/certs/ca.cert.pem
+
+# Opportunistic TLS on port 25 if enabled; port 465 (master.cf) forces encrypt
+smtpd_tls_security_level = may
+smtpd_tls_auth_only = yes
+smtpd_tls_received_header = yes
+smtpd_tls_loglevel = 1
+smtpd_tls_session_cache_database = btree:${data_directory}/smtpd_scache
+
+# Enforce TLS 1.2+ and disable legacy/export/weak ciphers
+smtpd_tls_protocols = >=TLSv1.2
+smtpd_tls_mandatory_protocols = >=TLSv1.2
+smtpd_tls_ciphers = high
+smtpd_tls_mandatory_ciphers = high
+smtpd_tls_exclude_ciphers = aNULL, eNULL, EXPORT, DES, RC4, MD5, PSK, aECDH, EDH-DSS-DES-CBC3-SHA, EDH-RSA-DES-CBC3-SHA, KRB5-DES, CBC3-SHA
+tls_preempt_cipherlist = yes
+
+# --- Outbound TLS Hardening (SMTP Client) ---
+smtp_tls_security_level = may
+smtp_tls_CAfile = /etc/pki/mail-lab/certs/ca.cert.pem
+smtp_tls_protocols = >=TLSv1.2
+smtp_tls_mandatory_protocols = >=TLSv1.2
+smtp_tls_ciphers = high
+smtp_tls_mandatory_ciphers = high
+smtp_tls_loglevel = 1
+smtp_tls_session_cache_database = btree:${data_directory}/smtp_scache
+
+# --- SASL Authentication via Dovecot UNIX Socket ---
+smtpd_sasl_type = dovecot
+smtpd_sasl_path = private/auth
+smtpd_sasl_auth_enable = yes
+smtpd_sasl_authenticated_header = no
+smtpd_sasl_security_options = noanonymous, noplaintext
+smtpd_sasl_tls_security_options = noanonymous
+broken_sasl_auth_clients = yes
+
+# --- Relay & Recipient Restrictions ---
+smtpd_relay_restrictions =
+    permit_mynetworks,
+    permit_sasl_authenticated,
+    defer_unauth_destination
+
+smtpd_recipient_restrictions =
+    permit_mynetworks,
+    permit_sasl_authenticated,
+    reject_unauth_destination,
+    reject_invalid_helo_hostname,
+    reject_non_fqdn_sender,
+    reject_non_fqdn_recipient
+
+# --- Compatibility Level ---
+compatibility_level = 3.6

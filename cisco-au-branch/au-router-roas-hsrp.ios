@@ -1,0 +1,220 @@
+! =============================================================================
+! Cisco IOS Enterprise Router Template — Australia Branch (AU-RTR-01)
+! Role: Router-on-a-Stick (VLAN 40/50/60), HSRP Gateway Redundancy, OSPF Area 0
+!
+! SECURITY NOTICE:
+!   Replace all <VAULT_*> and <SSH_ADMIN_KEY> placeholders via your secrets
+!   manager / Ansible Vault before deployment. Never commit live credentials.
+!
+! Architecture Upgrades Over Baseline Lab:
+!   - SSHv2-only remote access with 2048-bit RSA + public-key auth & VTY ACL
+!   - HSRP v2 with VLAN-aligned groups (40/50/60), MD5 auth, and WAN tracking
+!   - Native VLAN 99 isolation (avoids VLAN 1 hopping)
+!   - RFC 1918 P2P WAN transit subnets (10.255.1.0/30, 10.255.1.4/30) + OSPF MD5
+! =============================================================================
+
+version 15.2
+service timestamps debug datetime msec localtime show-timezone
+service timestamps log datetime msec localtime show-timezone
+service password-encryption
+service tcp-keepalives-in
+service tcp-keepalives-out
+!
+hostname AU-RTR-01
+!
+no ip domain-lookup
+ip domain-name au.lab.internal
+!
+! --- Security & Authentication Hardening ---
+security passwords min-length 12
+login block-for 120 attempts 3 within 60
+login on-failure log
+login on-success log
+!
+enable algorithm-type scrypt secret <VAULT_ENABLE_SECRET>
+username netadmin privilege 15 algorithm-type scrypt secret <VAULT_ADMIN_SECRET>
+!
+! Generate 2048-bit RSA host key interactively during initial bootstrap:
+!   AU-RTR-01(config)# crypto key generate rsa general-keys modulus 2048
+!
+ip ssh version 2
+ip ssh time-out 60
+ip ssh authentication-retries 3
+ip ssh source-interface Loopback0
+ip ssh pubkey-chain
+  username netadmin
+    key-string
+      <SSH_ADMIN_KEY>
+    exit
+  exit
+!
+no ip http server
+no ip http secure-server
+no ip source-route
+no ip gratuitous-arps
+no service pad
+no cdp run
+!
+banner motd ^C
+===============================================================================
+  AUTHORIZED ACCESS ONLY — AU-RTR-01 (Australia Branch Edge Router)
+  All sessions are logged and monitored. Disconnect immediately if unauthorized.
+===============================================================================
+^C
+!
+! --- Stable OSPF Router-ID & Management Loopback ---
+interface Loopback0
+ description OSPF-ROUTER-ID-AND-SSH-SOURCE
+ ip address 10.255.0.30 255.255.255.255
+!
+! --- Router-on-a-Stick Trunk Parent Interface (to AU-SW-02 Fa0/24) ---
+interface FastEthernet0/0
+ description TRUNK-PARENT-TO-AU-SW-02-FA0/24
+ no ip address
+ duplex full
+ speed 100
+ no cdp enable
+ no shutdown
+!
+! --- Dedicated Unused Native VLAN Subinterface (matches Switch Trunk Native 99) ---
+interface FastEthernet0/0.99
+ description TRUNK-NATIVE-BLACKHOLE-VLAN99
+ encapsulation dot1Q 99 native
+ no ip address
+ no ip redirects
+ no ip unreachables
+ no ip proxy-arp
+!
+! --- VLAN 40: Delivery Department (192.168.30.0/27) ---
+! Physical GW: 192.168.30.1 | HSRP VIP: 192.168.30.30 | Hosts: .2 - .9
+interface FastEthernet0/0.40
+ description VLAN40-DELIVERY-DEPARTMENT-GW
+ encapsulation dot1Q 40
+ ip address 192.168.30.1 255.255.255.224
+ ip helper-address 192.168.30.70
+ no ip redirects
+ no ip unreachables
+ no ip proxy-arp
+ standby version 2
+ standby 40 ip 192.168.30.30
+ standby 40 priority 110
+ standby 40 preempt delay minimum 30
+ standby 40 authentication md5 key-string <VAULT_HSRP_AUTH_KEY>
+ standby 40 track Serial2/0 20
+ no shutdown
+!
+! --- VLAN 50: Management Department (192.168.30.32/27) ---
+! Physical GW: 192.168.30.33 | HSRP VIP: 192.168.30.62 | Hosts: .34 - .41, SVIs: .60 - .61
+interface FastEthernet0/0.50
+ description VLAN50-MANAGEMENT-DEPARTMENT-GW
+ encapsulation dot1Q 50
+ ip address 192.168.30.33 255.255.255.224
+ ip helper-address 192.168.30.70
+ no ip redirects
+ no ip unreachables
+ no ip proxy-arp
+ standby version 2
+ standby 50 ip 192.168.30.62
+ standby 50 priority 110
+ standby 50 preempt delay minimum 30
+ standby 50 authentication md5 key-string <VAULT_HSRP_AUTH_KEY>
+ standby 50 track Serial2/0 20
+ no shutdown
+!
+! --- VLAN 60: IT Department & Wireless Infrastructure (192.168.30.64/27) ---
+! Physical GW: 192.168.30.65 | HSRP VIP: 192.168.30.94
+! Static Infra: IT PC1-4 (.66-.69), DHCP (.70), WLC (.71) | DHCP Pool: .77-.93 (LWAP0 .77)
+! Note: DHCP server (192.168.30.70) is local to VLAN 60; no helper-address needed here.
+interface FastEthernet0/0.60
+ description VLAN60-IT-AND-WIRELESS-GW
+ encapsulation dot1Q 60
+ ip address 192.168.30.65 255.255.255.224
+ no ip redirects
+ no ip unreachables
+ no ip proxy-arp
+ standby version 2
+ standby 60 ip 192.168.30.94
+ standby 60 priority 110
+ standby 60 preempt delay minimum 30
+ standby 60 authentication md5 key-string <VAULT_HSRP_AUTH_KEY>
+ standby 60 track Serial2/0 20
+ no shutdown
+!
+! --- WAN Point-to-Point Serial Uplinks (RFC 1918 Transit Subnets) ---
+interface Serial2/0
+ description WAN-P2P-TO-HQ-ROUTER
+ ip address 10.255.1.1 255.255.255.252
+ encapsulation ppp
+ ip ospf network point-to-point
+ ip ospf authentication message-digest
+ ip ospf message-digest-key 1 md5 <VAULT_OSPF_AUTH_KEY>
+ no ip redirects
+ no ip unreachables
+ no ip proxy-arp
+ no cdp enable
+ no shutdown
+!
+interface Serial3/0
+ description WAN-P2P-TO-SERVICES-BRANCH-ROUTER
+ ip address 10.255.1.5 255.255.255.252
+ encapsulation ppp
+ ip ospf network point-to-point
+ ip ospf authentication message-digest
+ ip ospf message-digest-key 1 md5 <VAULT_OSPF_AUTH_KEY>
+ no ip redirects
+ no ip unreachables
+ no ip proxy-arp
+ no cdp enable
+ no shutdown
+!
+! --- OSPF Area 0 Dynamic Routing (Backbone + Passive LAN Subinterfaces) ---
+router ospf 1
+ router-id 10.255.0.30
+ auto-cost reference-bandwidth 1000
+ log-adjacency-changes detail
+ area 0 authentication message-digest
+ passive-interface default
+ no passive-interface Serial2/0
+ no passive-interface Serial3/0
+ network 192.168.30.0 0.0.0.31 area 0
+ network 192.168.30.32 0.0.0.31 area 0
+ network 192.168.30.64 0.0.0.31 area 0
+ network 10.255.1.0 0.0.0.3 area 0
+ network 10.255.1.4 0.0.0.3 area 0
+ network 10.255.0.30 0.0.0.0 area 0
+!
+! --- Management Plane Access Control (Restrict SSH to Mgmt & IT VLANs) ---
+ip access-list standard MGMT-SSH-ALLOW
+ remark Permit Management Department VLAN 50
+ permit 192.168.30.32 0.0.0.31
+ remark Permit IT Administration VLAN 60
+ permit 192.168.30.64 0.0.0.31
+ deny any log
+!
+! --- Console & SSHv2-Only VTY Hardening ---
+line con 0
+ login local
+ exec-timeout 5 0
+ logging synchronous
+!
+line aux 0
+ no exec
+ transport input none
+!
+line vty 0 4
+ access-class MGMT-SSH-ALLOW in
+ login local
+ transport input ssh
+ exec-timeout 5 0
+ logging synchronous
+!
+end
+!
+! =============================================================================
+! Post-Deployment Verification Commands:
+!   show ip interface brief
+!   show standby brief
+!   show ip ospf neighbor
+!   show ip route ospf
+!   show ip ssh
+! =============================================================================

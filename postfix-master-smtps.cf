@@ -1,0 +1,47 @@
+# =============================================================================
+# Postfix Implicit-TLS Submission Service Snippet (master.cf)
+# RFC 8314 SMTPS / Submissions on TCP Port 465
+#
+# Append or uncomment this block in /etc/postfix/master.cf on Rocky Linux 9.
+# Using explicit port "465" avoids /etc/services alias mismatches between
+# "smtps" and "submissions" across distributions.
+#
+# Note: Rocky Linux 9 Postfix runs non-chrooted (5th column = "n").
+# =============================================================================
+
+# ==========================================================================
+# service type  private unpriv  chroot  wakeup  maxproc command + args
+#               (yes)   (yes)   (no)    (never) (100)
+# ==========================================================================
+465       inet  n       -       n       -       -       smtpd
+  -o syslog_name=postfix/submissions
+  -o smtpd_tls_wrappermode=yes
+  -o smtpd_tls_security_level=encrypt
+  -o smtpd_tls_auth_only=yes
+  -o smtpd_sasl_auth_enable=yes
+  -o smtpd_sasl_type=dovecot
+  -o smtpd_sasl_path=private/auth
+  -o smtpd_tls_req_ccert=no
+  -o smtpd_reject_unlisted_recipient=no
+  -o smtpd_helo_restrictions=
+  -o smtpd_sender_restrictions=
+  -o smtpd_client_restrictions=permit_sasl_authenticated,reject
+  -o smtpd_relay_restrictions=permit_sasl_authenticated,reject
+  -o smtpd_recipient_restrictions=permit_sasl_authenticated,reject
+  -o milter_macro_daemon_name=ORIGINATING
+
+# -----------------------------------------------------------------------------
+# Optional: Explicit STARTTLS Submission (TCP Port 587)
+# Keep commented if enforcing implicit TLS on 465 exclusively.
+# -----------------------------------------------------------------------------
+#587       inet  n       -       n       -       -       smtpd
+#  -o syslog_name=postfix/submission
+#  -o smtpd_tls_security_level=encrypt
+#  -o smtpd_tls_auth_only=yes
+#  -o smtpd_sasl_auth_enable=yes
+#  -o smtpd_sasl_type=dovecot
+#  -o smtpd_sasl_path=private/auth
+#  -o smtpd_client_restrictions=permit_sasl_authenticated,reject
+#  -o smtpd_relay_restrictions=permit_sasl_authenticated,reject
+#  -o smtpd_recipient_restrictions=permit_sasl_authenticated,reject
+#  -o milter_macro_daemon_name=ORIGINATING
