@@ -1,5 +1,11 @@
 # Linux Encrypted Mail/PKI & Enterprise Cisco Australia Branch Infrastructure Suite
 
+
+<!-- gkh-badges -->
+[![CI](https://github.com/Zselyka/linux-mail-pki-blueprint/actions/workflows/ci.yml/badge.svg)](https://github.com/Zselyka/linux-mail-pki-blueprint/actions/workflows/ci.yml) [![Release](https://img.shields.io/github/v/release/Zselyka/linux-mail-pki-blueprint?style=flat-square&color=1F4E79)](https://github.com/Zselyka/linux-mail-pki-blueprint/releases) [![License: MIT](https://img.shields.io/badge/License-MIT-374151.svg?style=flat-square)](./LICENSE) ![Rocky%20Linux%209](https://img.shields.io/badge/Rocky%20Linux%209-OpenSSL%203.x%20%7C%20Cisco%20IOS-10B981?style=flat-square) [![Writeup](https://img.shields.io/badge/Case%20Study-khgan.com-1F4E79?style=flat-square)](https://khgan.com/writing/rocky-linux-mail-pki-tls-hardening/)
+
+> **Companion Technical Case Study**: [Rocky Linux 9 Mail/PKI & Cisco Branch Writeup](https://khgan.com/writing/rocky-linux-mail-pki-tls-hardening/) · **Security Policy**: [`SECURITY.md`](./SECURITY.md)
+
 Production-style, parameterized infrastructure-as-code templates, automated verification tooling, and network hardening blueprints combining:
 
 1. **Rocky Linux 9 Encrypted Mail & Internal PKI Stack**: Automated OpenSSL 3.x X.509 v3 Root CA & SAN leaf provisioning, **Postfix (`SMTPS:465`) + Dovecot (`IMAPS:993`) + Fail2Ban**, least-privilege `firewalld` automation, and offline/live/PCAP TLS verification.
